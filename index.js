@@ -24,12 +24,15 @@ function makeQueue(guild, voiceChannel, textChannel) {
     guildId: guild.id,
     adapterCreator: guild.voiceAdapterCreator
   });
+  connection.on('stateChange', (o, n) => console.log('[voice]', o.status, '->', n.status));
+  connection.on('error', (e) => console.error('[voice err]', e.message));
   const player = createAudioPlayer({ behaviors: { noSubscriber: NoSubscriberBehavior.Play } });
   connection.subscribe(player);
   const q = { connection, player, songs: [], playing: false, textChannel, procs: [] };
   queues.set(guild.id, q);
+  player.on('stateChange', (o, n) => console.log('[player]', o.status, '->', n.status));
   player.on(AudioPlayerStatus.Idle, () => { killProcs(q); q.songs.shift(); playNext(guild.id); });
-  player.on('error', (e) => { console.error('[player]', e.message); killProcs(q); q.songs.shift(); playNext(guild.id); });
+  player.on('error', (e) => { console.error('[player err]', e.message); killProcs(q); q.songs.shift(); playNext(guild.id); });
   return q;
 }
 
@@ -75,6 +78,8 @@ function buildResource(url, q) {
   const ytdlp = spawn(YTDLP, ['-f', 'bestaudio', '-o', '-', '--quiet', '--no-warnings', url], { stdio: ['ignore', 'pipe', 'pipe'] });
   const ffmpeg = spawn(FFMPEG, ['-i', 'pipe:0', '-analyzeduration', '0', '-loglevel', '0', '-f', 's16le', '-ar', '48000', '-ac', '2', 'pipe:1'], { stdio: ['pipe', 'pipe', 'ignore'] });
   ytdlp.stdout.pipe(ffmpeg.stdin);
+  ytdlp.stderr.on('data', d => { const t = d.toString().trim(); if (t) console.log('[yt-dlp]', t.slice(0,200)); });
+  ffmpeg.stderr.on('data', d => { const t = d.toString().trim(); if (t) console.log('[ffmpeg]', t.slice(0,200)); });
   q.procs = [ytdlp, ffmpeg];
   return createAudioResource(ffmpeg.stdout, { inputType: StreamType.Raw });
 }
@@ -94,6 +99,7 @@ function playNext(guildId) {
   q.playing = true;
   const resource = buildResource(song.url, q);
   q.player.play(resource);
+  console.log('[music] playing:', song.title);
   q.textChannel.send(`🎵 يشغّل: **${song.title}**`).catch(() => {});
 }
 
